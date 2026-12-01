@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D Earth Explorer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+
+  #canvas-container { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  /* Header */
+  #header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.85), transparent);
+  }
+  #header h1 { font-size: 1.3rem; font-weight: 700; letter-spacing: 2px; color: #7ecfff; text-transform: uppercase; }
+  #header .sub { font-size: 0.72rem; color: #aaa; letter-spacing: 1px; }
+
+  /* Search */
+  #search-box {
+    position: fixed; top: 60px; left: 50%; transform: translateX(-50%);
+    z-index: 20; display: flex; gap: 8px; align-items: center;
+  }
+  #search-input {
+    width: 260px; padding: 8px 14px; border-radius: 20px;
+    border: 1px solid rgba(126,207,255,0.4); background: rgba(0,10,30,0.8);
+    color: #fff; font-size: 0.85rem; outline: none;
+  }
+  #search-input::placeholder { color: #666; }
+  #search-btn {
+    padding: 8px 16px; border-radius: 20px; border: none;
+    background: #1a6fa8; color: #fff; cursor: pointer; font-size: 0.82rem;
+    transition: background 0.2s;
+  }
+  #search-btn:hover { background: #2592d4; }
+  #search-results {
+    position: fixed; top: 100px; left: 50%; transform: translateX(-50%);
+    z-index: 25; background: rgba(5,15,40,0.97); border: 1px solid rgba(126,207,255,0.25);
+    border-radius: 10px; min-width: 260px; max-height: 220px; overflow-y: auto;
+    display: none;
+  }
+  .search-item {
+    padding: 10px 16px; cursor: pointer; font-size: 0.85rem;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    transition: background 0.15s;
+  }
+  .search-item:hover { background: rgba(126,207,255,0.1); }
+  .search-item .country { font-size: 0.72rem; color: #7ecfff; margin-top: 2px; }
+
+  /* Info Panel */
+  #info-panel {
+    position: fixed; right: 24px; top: 50%; transform: translateY(-50%);
+    z-index: 20; width: 300px;
+    background: rgba(5,15,40,0.92); border: 1px solid rgba(126,207,255,0.25);
+    border-radius: 14px; padding: 20px; display: none;
+    backdrop-filter: blur(12px);
+  }
+  #info-panel.visible { display: block; animation: slideIn 0.25s ease; }
+  @keyframes slideIn { from { opacity:0; transform: translateY(-50%) translateX(20px); } to { opacity:1; transform: translateY(-50%) translateX(0); } }
+  #info-panel .close-btn {
+    position: absolute; top: 12px; right: 14px;
+    background: none; border: none; color: #aaa; font-size: 1.1rem; cursor: pointer;
+  }
+  #info-panel .close-btn:hover { color: #fff; }
+  #info-panel .place-name { font-size: 1.3rem; font-weight: 700; color: #7ecfff; margin-bottom: 4px; }
+  #info-panel .place-type { font-size: 0.75rem; color: #888; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 14px; }
+  #info-panel .place-img {
+    width: 100%; height: 160px; object-fit: cover;
+    border-radius: 8px; margin-bottom: 14px; background: #111;
+  }
+  #info-panel .info-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 0.82rem; }
+  #info-panel .info-label { color: #888; }
+  #info-panel .info-value { color: #e0e8ff; font-weight: 500; text-align: right; max-width: 60%; }
+  #info-panel .description { font-size: 0.82rem; color: #bbb; line-height: 1.6; margin-top: 12px; }
+
+  /* Controls hint */
+  #controls-hint {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    font-size: 0.75rem; color: rgba(255,255,255,0.4); letter-spacing: 0.5px;
+    text-align: center; pointer-events: none;
+  }
+
+  /* Stats bar */
+  #stats-bar {
+    position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%);
+    z-index: 10; display: flex; gap: 24px; padding: 10px 24px;
+    background: rgba(0,10,30,0.7); border-radius: 30px;
+    border: 1px solid rgba(126,207,255,0.15);
+  }
+  .stat-item { text-align: center; }
+  .stat-num { font-size: 1rem; font-weight: 700; color: #7ecfff; }
+  .stat-lbl { font-size: 0.65rem; color: #666; text-transform: uppercase; letter-spacing: 1px; }
+
+  /* Dot pulse animation for markers */
+  .marker-pulse { animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
+
+  /* Loading overlay */
+  #loading {
+    position: fixed; inset: 0; z-index: 100;
+    background: #000; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 20px;
+  }
+  #loading.hidden { display: none; }
+  #loading-title { font-size: 1.8rem; color: #7ecfff; letter-spacing: 4px; font-weight: 700; }
+  #loading-bar-wrap { width: 240px; height: 3px; background: #111; border-radius: 3px; overflow: hidden; }
+  #loading-bar { height: 100%; background: #7ecfff; border-radius: 3px; transition: width 0.3s; width: 0%; }
+  #loading-text { font-size: 0.8rem; color: #555; }
+
+  /* Category filter */
+  #category-filter {
+    position: fixed; left: 24px; top: 50%; transform: translateY(-50%);
+    z-index: 20; display: flex; flex-direction: column; gap: 8px;
+  }
+  .cat-btn {
+    padding: 8px 14px; border-radius: 20px; border: 1px solid rgba(126,207,255,0.2);
+    background: rgba(0,10,30,0.8); color: #aaa; font-size: 0.75rem; cursor: pointer;
+    transition: all 0.2s; text-align: center; white-space: nowrap;
+  }
+  .cat-btn:hover, .cat-btn.active { background: rgba(126,207,255,0.15); color: #7ecfff; border-color: rgba(126,207,255,0.5); }
+</style>
+</head>
+<body>
+<!-- Loading -->
+<div id="loading">
+  <div id="loading-title">🌍 EARTH EXPLORER</div>
+  <div id="loading-bar-wrap">
+    <div id="loading-bar"></div>
+  </div>
+  <div id="loading-text">Loading textures…</div>
+</div>
+
+<!-- Canvas -->
+<div id="canvas-container">
+  <canvas id="earth-canvas"></canvas>
+</div>
+
+<!-- Header -->
+<div id="header">
+  <div>
+    <h1>🌍 Earth Explorer</h1>
+    <div class="sub">Interactive 3D Globe</div>
+  </div>
+</div>
+
+<!-- Search -->
+<div id="search-box">
+  <input id="search-input" type="text" placeholder="Search a place…" autocomplete="off" />
+  <button id="search-btn">Go</button>
+</div>
+<div id="search-results"></div>
+
+<!-- Category Filter -->
+<div id="category-filter">
+  <div class="cat-btn active" data-cat="all">🌐 All</div>
+  <div class="cat-btn" data-cat="capital">🏛 Capitals</div>
+  <div class="cat-btn" data-cat="wonder">🗺 Wonders</div>
+  <div class="cat-btn" data-cat="nature">🌿 Nature</div>
+  <div class="cat-btn" data-cat="city">🏙 Cities</div>
+</div>
+
+<!-- Info Panel -->
+<div id="info-panel">
+  <button class="close-btn" id="close-panel">✕</button>
+  <div class="place-name" id="panel-name">—</div>
+  <div class="place-type" id="panel-type">—</div>
+  <img class="place-img" id="panel-img" src="" alt="Place image" />
+  <div id="panel-rows"></div>
+  <div class="description" id="panel-desc"></div>
+</div>
+
+<!-- Stats -->
+<div id="stats-bar">
+  <div class="stat-item">
+    <div class="stat-num">195</div>
+    <div class="stat-lbl">Countries</div>
+  </div>
+  <div class="stat-item">
+    <div class="stat-num">8B+</div>
+    <div class="stat-lbl">People</div>
+  </div>
+  <div class="stat-item">
+    <div class="stat-num">510M</div>
+    <div class="stat-lbl">km² Area</div>
+  </div>
+  <div class="stat-item">
+    <div class="stat-num" id="marker-count">50</div>
+    <div class="stat-lbl">Markers</div>
+  </div>
+</div>
+
+<!-- Controls -->
+<div id="controls-hint">🖱 Drag to rotate · Scroll to zoom · Click markers to explore</div>
+
+<!-- Three.js via CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+<script>
+// ─── PLACE DATA ───────────────────────────────────────────────────────────────
+const PLACES = [
+  // Capitals
+  { id:1, name:"Paris", country:"France", cat:"capital", lat:48.8566, lon:2.3522, pop:"2.1M", area:"105 km²", founded:"250 BC", lang:"French", currency:"Euro (€)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/New_view_of_the_Eiffel_Tower.jpg/320px-New_view_of_the_Eiffel_Tower.jpg", desc:"The City of Light — world capital of fashion, culture, and cuisine. Home to the Eiffel Tower, the Louvre, and Notre-Dame Cathedral." },
+  { id:2, name:"Tokyo", country:"Japan", cat:"capital", lat:35.6762, lon:139.6503, pop:"13.9M", area:"2,194 km²", founded:"1457", lang:"Japanese", currency:"Yen (¥)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/320px-Skyscrapers_of_Shinjuku_2009_January.jpg", desc:"Japan's vibrant capital blends ultramodern and traditional — from neon-lit skyscrapers to historic temples." },
+  { id:3, name:"Washington D.C.", country:"USA", cat:"capital", lat:38.9072, lon:-77.0369, pop:"689K", area:"177 km²", founded:"1790", lang:"English", currency:"USD ($)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/All_Gizah_Pyramids.jpg/320px-All_Gizah_Pyramids.jpg", desc:"The U.S. capital, home to the White House, Capitol Hill, and world-class Smithsonian museums on the National Mall." },
+  { id:4, name:"London", country:"UK", cat:"capital", lat:51.5074, lon:-0.1278, pop:"9M", area:"1,572 km²", founded:"43 AD", lang:"English", currency:"Pound (£)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/6/67/London_Skyline_%28125508655%29.jpeg/320px-London_Skyline_%28125508655%29.jpeg", desc:"One of the world's most visited cities — where the Thames meets the iconic Tower Bridge, Big Ben, and the British Museum." },
+  { id:5, name:"Beijing", country:"China", cat:"capital", lat:39.9042, lon:116.4074, pop:"21.5M", area:"16,410 km²", founded:"1045 BC", lang:"Mandarin", currency:"Yuan (¥)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Tiananmen_Square_%28front%29.jpg/320px-Tiananmen_Square_%28front%29.jpg", desc:"China's ancient and modern capital — Tiananmen Square, the Forbidden City, and the starting point of the Great Wall." },
+  { id:6, name:"New Delhi", country:"India", cat:"capital", lat:28.6139, lon:77.2090, pop:"32M", area:"1,484 km²", founded:"1911", lang:"Hindi/English", currency:"Rupee (₹)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/1/1d/India_Gate_in_New_Delhi_03-2016.jpg/320px-India_Gate_in_New_Delhi_03-2016.jpg", desc:"India's capital — a vibrant mix of Mughal monuments, colonial architecture, and bustling modern life." },
+  { id:7, name:"Moscow", country:"Russia", cat:"capital", lat:55.7558, lon:37.6173, pop:"12.5M", area:"2,511 km²", founded:"1147", lang:"Russian", currency:"Ruble (₽)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/7/7c/Red_Square_in_Moscow.jpg/320px-Red_Square_in_Moscow.jpg", desc:"Russia's vast capital and largest city — the Kremlin, Red Square, and Saint Basil's Cathedral are iconic landmarks." },
+  { id:8, name:"Canberra", country:"Australia", cat:"capital", lat:-35.2809, lon:149.1300, pop:"462K", area:"814 km²", founded:"1913", lang:"English", currency:"AUD (A$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/8/8b/Canberra_montage.jpg/320px-Canberra_montage.jpg", desc:"Australia's purpose-built federal capital, known for the Australian War Memorial, Parliament House, and Lake Burley Griffin." },
+  { id:9, name:"Brasília", country:"Brazil", cat:"capital", lat:-15.7801, lon:-47.9292, pop:"3.1M", area:"5,802 km²", founded:"1960", lang:"Portuguese", currency:"Real (R$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/5/5d/Bras%C3%ADlia-DF_%28cropped%29.jpg/320px-Bras%C3%ADlia-DF_%28cropped%29.jpg", desc:"Brazil's modernist capital, designed by Oscar Niemeyer — a UNESCO World Heritage site renowned for its futuristic architecture." },
+  { id:10, name:"Cairo", country:"Egypt", cat:"capital", lat:30.0444, lon:31.2357, pop:"21M", area:"3,085 km²", founded:"969 AD", lang:"Arabic", currency:"Pound (EGP)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/e/e3/Kheops-Pyramid.jpg/320px-Kheops-Pyramid.jpg", desc:"One of Africa's largest cities and gateway to ancient Egypt — the Pyramids of Giza loom just at the city's edge." },
+
+  // Wonders
+  { id:11, name:"Great Wall of China", country:"China", cat:"wonder", lat:40.4319, lon:116.5704, pop:"N/A", area:"21,196 km", founded:"7th cent. BC", lang:"Mandarin", currency:"Yuan (¥)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/The_Great_Wall_of_China_at_Jinshanling-edit.jpg/320px-The_Great_Wall_of_China_at_Jinshanling-edit.jpg", desc:"The world's longest man-made structure, stretching over 21,000 km across northern China — a testament to imperial ambition." },
+  { id:12, name:"Machu Picchu", country:"Peru", cat:"wonder", lat:-13.1631, lon:-72.5450, pop:"N/A", area:"32 km²", founded:"1450 AD", lang:"Spanish/Quechua", currency:"Sol (S/)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu%2C_Peru.jpg/320px-Machu_Picchu%2C_Peru.jpg", desc:"The 15th-century Inca citadel perched high in the Andes. One of the world's most iconic archaeological sites." },
+  { id:13, name:"Taj Mahal", country:"India", cat:"wonder", lat:27.1751, lon:78.0421, pop:"N/A", area:"0.17 km²", founded:"1643 AD", lang:"Hindi/Urdu", currency:"Rupee (₹)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/1/1d/Taj_Mahal_%28Edited%29.jpeg/320px-Taj_Mahal_%28Edited%29.jpeg", desc:"A white-marble mausoleum built by Mughal Emperor Shah Jahan in memory of his wife — the pinnacle of Mughal architecture." },
+  { id:14, name:"Colosseum", country:"Italy", cat:"wonder", lat:41.8902, lon:12.4922, pop:"N/A", area:"0.02 km²", founded:"70 AD", lang:"Italian", currency:"Euro (€)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Colosseo_2020.jpg/320px-Colosseo_2020.jpg", desc:"Rome's iconic elliptical amphitheater — once the largest in the world, hosting gladiatorial contests before 80,000 spectators." },
+  { id:15, name:"Chichen Itza", country:"Mexico", cat:"wonder", lat:20.6843, lon:-88.5678, pop:"N/A", area:"6.9 km²", founded:"600 AD", lang:"Spanish", currency:"Peso (MXN)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/5/51/Chichen_Itza_3.jpg/320px-Chichen_Itza_3.jpg", desc:"The pre-Columbian Mayan city — El Castillo pyramid aligns perfectly with the sun during the spring and autumn equinoxes." },
+  { id:16, name:"Petra", country:"Jordan", cat:"wonder", lat:30.3285, lon:35.4444, pop:"N/A", area:"264 km²", founded:"4th cent. BC", lang:"Arabic", currency:"Dinar (JD)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/1/10/Petra_Jordan_BW_21.JPG/320px-Petra_Jordan_BW_21.JPG", desc:"The Rose City — a half-built, half-carved ancient city in southern Jordan, hidden in the mountains." },
+  { id:17, name:"Christ the Redeemer", country:"Brazil", cat:"wonder", lat:-22.9519, lon:-43.2105, pop:"N/A", area:"N/A", founded:"1931", lang:"Portuguese", currency:"Real (R$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/4/4f/Christ_the_Redeemer_-_Cristo_Redentor.jpg/320px-Christ_the_Redeemer_-_Cristo_Redentor.jpg", desc:"The Art Deco statue atop Corcovado mountain in Rio de Janeiro — one of the world's most recognizable symbols." },
+
+  // Nature
+  { id:18, name:"Amazon Rainforest", country:"Brazil", cat:"nature", lat:-3.4653, lon:-62.2159, pop:"N/A", area:"5.5M km²", founded:"N/A", lang:"Portuguese", currency:"Real (R$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/f/f4/Amazon_rainforest_in_Brazil.jpg/320px-Amazon_rainforest_in_Brazil.jpg", desc:"The world's largest tropical rainforest, producing 20% of Earth's oxygen and home to 10% of all species on the planet." },
+  { id:19, name:"Sahara Desert", country:"Africa", cat:"nature", lat:23.4162, lon:25.6628, pop:"N/A", area:"9.2M km²", founded:"N/A", lang:"Arabic/French", currency:"Various", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/f/f0/Sahara_desert.jpg/320px-Sahara_desert.jpg", desc:"The world's largest hot desert — covering most of North Africa, featuring vast sand dunes, rocky plateaus, and oases." },
+  { id:20, name:"Mount Everest", country:"Nepal/China", cat:"nature", lat:27.9881, lon:86.9250, pop:"N/A", area:"N/A", founded:"N/A", lang:"Nepali/Tibetan", currency:"NPR/CNY", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/320px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg", desc:"The world's highest peak at 8,848.86 m above sea level, in the Himalayas on the Nepal–Tibet border." },
+  { id:21, name:"Grand Canyon", country:"USA", cat:"nature", lat:36.1069, lon:-112.1129, pop:"N/A", area:"4,926 km²", founded:"N/A", lang:"English", currency:"USD ($)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/USA_09847_Grand_Canyon_Luca_Galuzzi_2007.jpg/320px-USA_09847_Grand_Canyon_Luca_Galuzzi_2007.jpg", desc:"Carved by the Colorado River over millions of years — one of nature's most spectacular geological formations." },
+  { id:22, name:"Great Barrier Reef", country:"Australia", cat:"nature", lat:-18.2871, lon:147.6992, pop:"N/A", area:"344,400 km²", founded:"N/A", lang:"English", currency:"AUD (A$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/5/5b/Coral_reef_at_palmyra.jpg/320px-Coral_reef_at_palmyra.jpg", desc:"The world's largest coral reef system — 2,300 km of reef off northeastern Australia, home to incredible marine biodiversity." },
+  { id:23, name:"Victoria Falls", country:"Zambia/Zimbabwe", cat:"nature", lat:-17.9243, lon:25.8572, pop:"N/A", area:"N/A", founded:"N/A", lang:"English", currency:"ZMW/ZWL", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/Victoria_falls_2.jpg/320px-Victoria_falls_2.jpg", desc:"The world's largest waterfall by total area of falling water — known locally as 'The Smoke That Thunders'." },
+  { id:24, name:"Aurora Borealis", country:"Norway", cat:"nature", lat:69.6496, lon:18.9560, pop:"N/A", area:"N/A", founded:"N/A", lang:"Norwegian", currency:"Krone (NOK)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Aurora_Borealis_and_Australis_Poster.jpg/240px-Aurora_Borealis_and_Australis_Poster.jpg", desc:"The Northern Lights — a mesmerizing natural light display in Earth's sky, primarily seen in high-latitude Arctic regions." },
+
+  // Cities
+  { id:25, name:"New York City", country:"USA", cat:"city", lat:40.7128, lon:-74.0060, pop:"8.3M", area:"783 km²", founded:"1626", lang:"English", currency:"USD ($)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/0/05/Southwest_corner_of_Central_Park%2C_looking_east%2C_NYC.jpg/320px-Southwest_corner_of_Central_Park%2C_looking_east%2C_NYC.jpg", desc:"The city that never sleeps — the ultimate global metropolis featuring Times Square, Central Park, and the Statue of Liberty." },
+  { id:26, name:"Dubai", country:"UAE", cat:"city", lat:25.2048, lon:55.2708, pop:"3.5M", area:"4,114 km²", founded:"1833", lang:"Arabic", currency:"Dirham (AED)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/9/97/The_Burj_Khalifa.jpg/213px-The_Burj_Khalifa.jpg", desc:"The city of superlatives — home to the Burj Khalifa (world's tallest building), Palm Jumeirah, and the Dubai Mall." },
+  { id:27, name:"Singapore", country:"Singapore", cat:"city", lat:1.3521, lon:103.8198, pop:"5.9M", area:"733 km²", founded:"1819", lang:"English/Malay", currency:"SGD (S$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/9/9e/Singapore_Skyline_at_night.jpg/320px-Singapore_Skyline_at_night.jpg", desc:"The Lion City — a futuristic city-state blending nature and technology, famous for Gardens by the Bay and Marina Bay Sands." },
+  { id:28, name:"Istanbul", country:"Turkey", cat:"city", lat:41.0082, lon:28.9784, pop:"15M", area:"5,343 km²", founded:"660 BC", lang:"Turkish", currency:"Lira (TRY)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Blue_Mosque_%28Sultan_Ahmed_Mosque%29.jpg/320px-Blue_Mosque_%28Sultan_Ahmed_Mosque%29.jpg", desc:"The city that straddles two continents — Hagia Sophia, the Blue Mosque, and the Grand Bazaar define this ancient crossroads." },
+  { id:29, name:"Rio de Janeiro", country:"Brazil", cat:"city", lat:-22.9068, lon:-43.1729, pop:"6.7M", area:"1,255 km²", founded:"1565", lang:"Portuguese", currency:"Real (R$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/3/32/Sugarloaf_mountain.jpg/320px-Sugarloaf_mountain.jpg", desc:"The Marvellous City — world-famous for Carnival, Copacabana Beach, Sugarloaf Mountain, and samba rhythms." },
+  { id:30, name:"Sydney", country:"Australia", cat:"city", lat:-33.8688, lon:151.2093, pop:"5.3M", area:"12,368 km²", founded:"1788", lang:"English", currency:"AUD (A$)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Sydney_Opera_House_-_Dec_2008.jpg/320px-Sydney_Opera_House_-_Dec_2008.jpg", desc:"Australia's harbour city — the Sydney Opera House, Harbour Bridge, and Bondi Beach are emblems of the country." },
+  { id:31, name:"Barcelona", country:"Spain", cat:"city", lat:41.3851, lon:2.1734, pop:"1.6M", area:"101 km²", founded:"15 BC", lang:"Catalan/Spanish", currency:"Euro (€)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/b/b9/Facade_de_la_Sagrada_Fam%C3%ADlia_01.jpg/213px-Facade_de_la_Sagrada_Fam%C3%ADlia_01.jpg", desc:"Gaudí's playground — the Sagrada Família, Park Güell, and world-class cuisine make it one of Europe's favourite cities." },
+  { id:32, name:"Venice", country:"Italy", cat:"city", lat:45.4408, lon:12.3155, pop:"250K", area:"414 km²", founded:"421 AD", lang:"Italian", currency:"Euro (€)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/3/34/Venice_-_The_Grand_Canal.jpg/320px-Venice_-_The_Grand_Canal.jpg", desc:"The floating city — built on 118 islands connected by canals and 400+ bridges. A UNESCO World Heritage city." },
+  { id:33, name:"Cape Town", country:"South Africa", cat:"city", lat:-33.9249, lon:18.4241, pop:"4.6M", area:"2,461 km²", founded:"1652", lang:"Afrikaans/English", currency:"Rand (ZAR)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/24701-nature-natural-beauty-of-cape-town.jpg/320px-24701-nature-natural-beauty-of-cape-town.jpg", desc:"South Africa's Mother City — Table Mountain, Cape of Good Hope, and the Cape Winelands make it stunning." },
+  { id:34, name:"Kyoto", country:"Japan", cat:"city", lat:35.0116, lon:135.7681, pop:"1.5M", area:"828 km²", founded:"794 AD", lang:"Japanese", currency:"Yen (¥)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/9/95/Kinkaku-ji_the_Golden_Pavilion_in_Kyoto_overlooking_the_pond.jpg/320px-Kinkaku-ji_the_Golden_Pavilion_in_Kyoto_overlooking_the_pond.jpg", desc:"Japan's ancient imperial capital — a city of thousands of temples, traditional geisha districts, and cherry blossoms." },
+  { id:35, name:"Amsterdam", country:"Netherlands", cat:"city", lat:52.3676, lon:4.9041, pop:"905K", area:"219 km²", founded:"1275", lang:"Dutch", currency:"Euro (€)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Amsterdam_Jordaan_-_Brouwersgracht_-_View_from_Lijnbaansgracht.jpg/320px-Amsterdam_Jordaan_-_Brouwersgracht_-_View_from_Lijnbaansgracht.jpg", desc:"Venice of the North — with 165 canals, the Van Gogh Museum, Rijksmuseum, and Anne Frank House." },
+  { id:36, name:"Marrakech", country:"Morocco", cat:"city", lat:31.6295, lon:-7.9811, pop:"1M", area:"230 km²", founded:"1062 AD", lang:"Arabic/French", currency:"Dirham (MAD)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/f/f7/Djemaa_el_Fna_at_dusk.jpg/320px-Djemaa_el_Fna_at_dusk.jpg", desc:"The Red City — Djemaa el-Fna square pulses with storytellers, snake charmers, and food stalls in this ancient medina." },
+  { id:37, name:"Mumbai", country:"India", cat:"city", lat:19.0760, lon:72.8777, pop:"20.7M", area:"603 km²", founded:"1507", lang:"Marathi/Hindi", currency:"Rupee (₹)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/1/16/Mumbai_Skyline_at_Night.jpg/320px-Mumbai_Skyline_at_Night.jpg", desc:"India's financial and entertainment capital — home to Bollywood, the Gateway of India, and Marine Drive." },
+  { id:38, name:"Bangkok", country:"Thailand", cat:"city", lat:13.7563, lon:100.5018, pop:"10.7M", area:"1,569 km²", founded:"1782", lang:"Thai", currency:"Baht (THB)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/9/9c/Wat_Arun_tripod.jpg/213px-Wat_Arun_tripod.jpg", desc:"The City of Angels — ornate shrines, vibrant street life, rooftop bars, and the Grand Palace along the Chao Phraya river." },
+  { id:39, name:"Mexico City", country:"Mexico", cat:"capital", lat:19.4326, lon:-99.1332, pop:"9.2M", area:"1,485 km²", founded:"1325 AD", lang:"Spanish", currency:"Peso (MXN)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Zocalo_Mexico_City.jpg/320px-Zocalo_Mexico_City.jpg", desc:"One of the world's largest cities, built atop the ancient Aztec capital Tenochtitlan — rich history and world-class cuisine." },
+  { id:40, name:"Buenos Aires", country:"Argentina", cat:"capital", lat:-34.6037, lon:-58.3816, pop:"3M", area:"203 km²", founded:"1536", lang:"Spanish", currency:"Peso (ARS)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/5/5b/Obelisco_buenosaires.jpg/213px-Obelisco_buenosaires.jpg", desc:"The Paris of South America — tango birthplace, grand boulevards, Teatro Colón, and a vibrant café culture." },
+  // Extra places
+  { id:41, name:"Nairobi", country:"Kenya", cat:"capital", lat:-1.2921, lon:36.8219, pop:"4.4M", area:"696 km²", founded:"1899", lang:"Swahili/English", currency:"Shilling (KES)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/Nairobi_night.jpg/320px-Nairobi_night.jpg", desc:"East Africa's most dynamic capital — gateway to iconic safaris in Maasai Mara and home to the world's only urban national park." },
+  { id:42, name:"Seoul", country:"South Korea", cat:"capital", lat:37.5665, lon:126.9780, pop:"9.7M", area:"605 km²", founded:"18 BC", lang:"Korean", currency:"Won (₩)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/f/f4/N_seoul_tower_from_Myungdong_hill.jpg/213px-N_seoul_tower_from_Myungdong_hill.jpg", desc:"South Korea's capital — a city where ancient palaces stand beside K-pop studios, tech giants, and street-food alleys." },
+  { id:43, name:"Athens", country:"Greece", cat:"capital", lat:37.9838, lon:23.7275, pop:"3.1M", area:"412 km²", founded:"3000 BC", lang:"Greek", currency:"Euro (€)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/The_Parthenon_in_Athens.jpg/320px-The_Parthenon_in_Athens.jpg", desc:"The cradle of Western civilization — the Acropolis and Parthenon still crown Athens, the world's oldest continuously inhabited city." },
+  { id:44, name:"Reykjavik", country:"Iceland", cat:"capital", lat:64.1265, lon:-21.8174, pop:"131K", area:"274 km²", founded:"874 AD", lang:"Icelandic", currency:"Króna (ISK)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/c/c0/Hallgr%C3%ADmskirkja_2008-11-16.jpg/213px-Hallgr%C3%ADmskirkja_2008-11-16.jpg", desc:"The world's northernmost capital — a gateway to geysers, glaciers, and the stunning Northern Lights." },
+  { id:45, name:"Maldives", country:"Maldives", cat:"nature", lat:3.2028, lon:73.2207, pop:"540K", area:"298 km²", founded:"N/A", lang:"Dhivehi", currency:"Rufiyaa (MVR)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/9/9e/Waterbungalows_in_Maldives.jpg/320px-Waterbungalows_in_Maldives.jpg", desc:"A tropical paradise of 1,200 coral islands in the Indian Ocean — overwater bungalows, turquoise lagoons, and pristine reefs." },
+  { id:46, name:"Santorini", country:"Greece", cat:"city", lat:36.3932, lon:25.4615, pop:"15K", area:"76 km²", founded:"3000 BC", lang:"Greek", currency:"Euro (€)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/Santorini_sunset.jpg/320px-Santorini_sunset.jpg", desc:"The jewel of the Aegean — white-washed buildings and blue-domed churches perched on volcanic cliffs above an ancient caldera." },
+  { id:47, name:"Angkor Wat", country:"Cambodia", cat:"wonder", lat:13.4125, lon:103.8670, pop:"N/A", area:"162 km²", founded:"1113 AD", lang:"Khmer", currency:"Riel (KHR)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/3/32/Angkor_Wat_sunrise_630_Campact.jpg/320px-Angkor_Wat_sunrise_630_Campact.jpg", desc:"The world's largest religious monument — a 12th-century Khmer temple complex rising from the Cambodian jungle." },
+  { id:48, name:"Stonehenge", country:"UK", cat:"wonder", lat:51.1789, lon:-1.8262, pop:"N/A", area:"0.11 km²", founded:"3000 BC", lang:"English", currency:"Pound (£)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/3/3c/Stonehenge2007_07_30.jpg/320px-Stonehenge2007_07_30.jpg", desc:"A prehistoric stone circle on Salisbury Plain — its purpose remains a mystery, aligned with the summer solstice sunrise." },
+  { id:49, name:"Niagara Falls", country:"Canada/USA", cat:"nature", lat:43.0962, lon:-79.0377, pop:"N/A", area:"N/A", founded:"N/A", lang:"English/French", currency:"CAD/USD", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/Niagara_falls_usa.jpg/320px-Niagara_falls_usa.jpg", desc:"One of North America's most powerful waterfalls — over 3,160 tonnes of water flow over the crest every second." },
+  { id:50, name:"Yellowstone", country:"USA", cat:"nature", lat:44.4280, lon:-110.5885, pop:"N/A", area:"8,983 km²", founded:"1872", lang:"English", currency:"USD ($)", img:"https://upload.wikimedia.org/wikipedia/commons/thumb/9/9d/USA_Yellowstone_Grand_Prismatic.jpg/320px-USA_Yellowstone_Grand_Prismatic.jpg", desc:"The world's first national park — a geothermal wonderland of geysers (Old Faithful), hot springs, and diverse wildlife." },
+];
+
+// ─── GLOBALS ─────────────────────────────────────────────────────────────────
+let scene, camera, renderer, earth, clouds, starField;
+let isDragging = false, prevMouse = {x:0,y:0};
+let targetRotX = 0.3, targetRotY = 0;
+let currentRotX = 0.3, currentRotY = 0;
+let autoRotate = true;
+let activeCategory = 'all';
+const markers = [];
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+// ─── LOADING PROGRESS ─────────────────────────────────────────────────────────
+function setProgress(pct, msg) {
+  document.getElementById('loading-bar').style.width = pct + '%';
+  document.getElementById('loading-text').textContent = msg;
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+function init() {
+  setProgress(10, 'Initialising scene…');
+
+  const canvas = document.getElementById('earth-canvas');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+  camera.position.z = 2.8;
+
+  // Lights
+  const ambientLight = new THREE.AmbientLight(0x333333);
+  scene.add(ambientLight);
+  const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+  sunLight.position.set(5, 3, 5);
+  scene.add(sunLight);
+
+  setProgress(20, 'Loading star field…');
+  createStars();
+
+  setProgress(35, 'Loading Earth texture…');
+  loadEarth();
+}
+
+// ─── STARS ───────────────────────────────────────────────────────────────────
+function createStars() {
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(6000);
+  for (let i = 0; i < 6000; i += 3) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    const r = 80 + Math.random() * 20;
+    positions[i]   = r * Math.sin(phi) * Math.cos(theta);
+    positions[i+1] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i+2] = r * Math.cos(phi);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.12, sizeAttenuation: true });
+  starField = new THREE.Points(geo, mat);
+  scene.add(starField);
+}
+
+// ─── EARTH ────────────────────────────────────────────────────────────────────
+function loadEarth() {
+  const loader = new THREE.TextureLoader();
+  let loaded = 0;
+  function onLoad() {
+    loaded++;
+    setProgress(35 + loaded * 15, `Loading textures (${loaded}/3)…`);
+    if (loaded === 3) finishSetup();
+  }
+
+  const earthTex = loader.load(
+    'https://unpkg.com/three-globe@2.31.1/example/img/earth-blue-marble.jpg',
+    onLoad, undefined, () => { onLoad(); }
+  );
+  const bumpTex = loader.load(
+    'https://unpkg.com/three-globe@2.31.1/example/img/earth-topology.png',
+    onLoad, undefined, () => onLoad()
+  );
+  const specTex = loader.load(
+    'https://unpkg.com/three-globe@2.31.1/example/img/earth-water.png',
+    onLoad, undefined, () => onLoad()
+  );
+
+  const geo = new THREE.SphereGeometry(1, 64, 64);
+  const mat = new THREE.MeshPhongMaterial({
+    map: earthTex,
+    bumpMap: bumpTex,
+    bumpScale: 0.05,
+    specularMap: specTex,
+    specular: new THREE.Color(0x226688),
+    shininess: 20,
+  });
+  earth = new THREE.Mesh(geo, mat);
+  scene.add(earth);
+
+  // Clouds
+  const cloudTex = loader.load(
+    'https://unpkg.com/three-globe@2.31.1/example/img/earth-clouds.png',
+    () => {}, undefined, () => {}
+  );
+  const cloudGeo = new THREE.SphereGeometry(1.01, 48, 48);
+  const cloudMat = new THREE.MeshPhongMaterial({ map: cloudTex, transparent: true, opacity: 0.4 });
+  clouds = new THREE.Mesh(cloudGeo, cloudMat);
+  scene.add(clouds);
+
+  // Atmosphere glow
+  const atmGeo = new THREE.SphereGeometry(1.05, 48, 48);
+  const atmMat = new THREE.MeshPhongMaterial({
+    color: 0x0044aa, transparent: true, opacity: 0.08, side: THREE.FrontSide
+  });
+  scene.add(new THREE.Mesh(atmGeo, atmMat));
+}
+
+function finishSetup() {
+  setProgress(80, 'Placing markers…');
+  PLACES.forEach(p => createMarker(p));
+  setProgress(95, 'Starting render…');
+  setupEvents();
+  setTimeout(() => {
+    document.getElementById('loading').classList.add('hidden');
+    animate();
+  }, 400);
+  setProgress(100, 'Ready!');
+}
+
+// ─── MARKERS ─────────────────────────────────────────────────────────────────
+const CAT_COLORS = { capital: 0xffd700, wonder: 0xff4444, nature: 0x44ff88, city: 0x44aaff };
+
+function latLonToVec3(lat, lon, r=1) {
+  const phi = (90 - lat) * (Math.PI / 180);
+  const theta = (lon + 180) * (Math.PI / 180);
+  return new THREE.Vector3(
+    -r * Math.sin(phi) * Math.cos(theta),
+     r * Math.cos(phi),
+     r * Math.sin(phi) * Math.sin(theta)
+  );
+}
+
+function createMarker(place) {
+  const color = CAT_COLORS[place.cat] || 0xffffff;
+  const geo = new THREE.SphereGeometry(0.012, 8, 8);
+  const mat = new THREE.MeshBasicMaterial({ color });
+  const dot = new THREE.Mesh(geo, mat);
+  const pos = latLonToVec3(place.lat, place.lon, 1.015);
+  dot.position.copy(pos);
+  dot.userData = place;
+  earth.add(dot);
+  markers.push(dot);
+
+  // Ring halo
+  const ringGeo = new THREE.RingGeometry(0.016, 0.022, 16);
+  const ringMat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.5 });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.copy(pos);
+  ring.lookAt(new THREE.Vector3(0,0,0));
+  ring.userData = place;
+  earth.add(ring);
+  markers.push(ring);
+}
+
+// ─── EVENTS ──────────────────────────────────────────────────────────────────
+function setupEvents() {
+  const canvas = renderer.domElement;
+
+  canvas.addEventListener('mousedown', e => {
+    isDragging = false;
+    prevMouse = {x: e.clientX, y: e.clientY};
+    autoRotate = false;
+    canvas.style.cursor = 'grabbing';
+  });
+
+  canvas.addEventListener('mousemove', e => {
+    const dx = e.clientX - prevMouse.x;
+    const dy = e.clientY - prevMouse.y;
+    if ((e.buttons & 1) && (Math.abs(dx)>1 || Math.abs(dy)>1)) {
+      isDragging = true;
+      targetRotY += dx * 0.005;
+      targetRotX += dy * 0.005;
+      targetRotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, targetRotX));
+      prevMouse = {x: e.clientX, y: e.clientY};
+    }
+  });
+
+  canvas.addEventListener('mouseup', e => {
+    canvas.style.cursor = 'grab';
+    if (!isDragging) handleClick(e);
+    setTimeout(() => { autoRotate = true; }, 3000);
+  });
+
+  canvas.addEventListener('wheel', e => {
+    camera.position.z = Math.max(1.4, Math.min(5, camera.position.z + e.deltaY * 0.002));
+  });
+
+  canvas.style.cursor = 'grab';
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  document.getElementById('close-panel').onclick = () => {
+    document.getElementById('info-panel').classList.remove('visible');
+    autoRotate = true;
+  };
+
+  // Search
+  const inp = document.getElementById('search-input');
+  const resultsEl = document.getElementById('search-results');
+  inp.addEventListener('input', () => {
+    const q = inp.value.toLowerCase().trim();
+    if (!q) { resultsEl.style.display = 'none'; return; }
+    const matches = PLACES.filter(p => p.name.toLowerCase().includes(q) || p.country.toLowerCase().includes(q)).slice(0,8);
+    if (!matches.length) { resultsEl.style.display = 'none'; return; }
+    resultsEl.innerHTML = matches.map(p => `<div class="search-item" data-id="${p.id}">
+      <strong>${p.name}</strong>
+      <div class="country">${p.country} · ${p.cat}</div>
+    </div>`).join('');
+    resultsEl.style.display = 'block';
+    resultsEl.querySelectorAll('.search-item').forEach(el => {
+      el.onclick = () => {
+        const place = PLACES.find(p => p.id == el.dataset.id);
+        if (place) flyToPlace(place);
+        resultsEl.style.display = 'none';
+        inp.value = place.name;
+      };
+    });
+  });
+  document.getElementById('search-btn').onclick = () => {
+    const q = inp.value.toLowerCase().trim();
+    if (!q) return;
+    const p = PLACES.find(x => x.name.toLowerCase().includes(q) || x.country.toLowerCase().includes(q));
+    if (p) flyToPlace(p);
+    resultsEl.style.display = 'none';
+  };
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#search-box') && !e.target.closest('#search-results')) resultsEl.style.display = 'none';
+  });
+
+  // Category filter
+  document.querySelectorAll('.cat-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeCategory = btn.dataset.cat;
+      filterMarkers();
+    };
+  });
+}
+
+function handleClick(e) {
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(markers);
+  if (hits.length) {
+    const place = hits[0].object.userData;
+    if (place && place.name) showPanel(place);
+  }
+}
+
+function showPanel(place) {
+  document.getElementById('panel-name').textContent = place.name;
+  document.getElementById('panel-type').textContent = `${place.cat.toUpperCase()} · ${place.country}`;
+  const img = document.getElementById('panel-img');
+  img.src = place.img;
+  img.onerror = () => { img.src = 'https://via.placeholder.com/300x160/0a1628/7ecfff?text=' + encodeURIComponent(place.name); };
+  const rows = [
+    ['Country', place.country],
+    ['Population', place.pop],
+    ['Area', place.area],
+    ['Founded', place.founded],
+    ['Language', place.lang],
+    ['Currency', place.currency],
+    ['Lat / Lon', `${place.lat.toFixed(2)}° / ${place.lon.toFixed(2)}°`],
+  ];
+  document.getElementById('panel-rows').innerHTML = rows.map(([l,v]) =>
+    `<div class="info-row"><span class="info-label">${l}</span><span class="info-value">${v}</span></div>`
+  ).join('');
+  document.getElementById('panel-desc').textContent = place.desc;
+  document.getElementById('info-panel').classList.add('visible');
+  flyToPlace(place, false);
+}
+
+function flyToPlace(place, showPanelToo = true) {
+  const phi = (90 - place.lat) * (Math.PI / 180);
+  const theta = (place.lon + 180) * (Math.PI / 180);
+  targetRotX = -(phi - Math.PI / 2);
+  targetRotY = -theta + Math.PI;
+  autoRotate = false;
+  if (showPanelToo) showPanel(place);
+}
+
+function filterMarkers() {
+  markers.forEach(m => {
+    const p = m.userData;
+    if (!p) return;
+    m.visible = activeCategory === 'all' || p.cat === activeCategory;
+  });
+}
+
+// ─── ANIMATE ──────────────────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+
+  if (autoRotate) targetRotY += 0.0008;
+
+  currentRotX += (targetRotX - currentRotX) * 0.08;
+  currentRotY += (targetRotY - currentRotY) * 0.08;
+
+  earth.rotation.x = currentRotX;
+  earth.rotation.y = currentRotY;
+  clouds.rotation.x = currentRotX;
+  clouds.rotation.y = currentRotY + 0.0003;
+  starField.rotation.y += 0.00005;
+
+  renderer.render(scene, camera);
+}
+
+// ─── START ────────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
